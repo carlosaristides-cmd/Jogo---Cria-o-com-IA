@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Space Defender 🚀</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: radial-gradient(ellipse at center,#0a0a2e 0%,#000 100%);
+    min-height:100vh; display:flex; justify-content:center; align-items:center;
+    font-family:'Courier New',monospace; color:#fff;
+  }
+  .game-wrapper { text-align:center; position:relative; }
+  h1 { font-size:1.4rem; letter-spacing:6px; color:#4fc3f7;
+       text-shadow:0 0 12px #4fc3f7; margin-bottom:8px; }
+  .hud { display:flex; justify-content:space-between; font-size:1rem;
+         padding:8px 12px; background:rgba(79,195,247,.08);
+         border:1px solid #4fc3f7; border-radius:6px; margin-bottom:6px; }
+  .hud strong { color:#ffeb3b; }
+  canvas { display:block; background:#000; border:2px solid #4fc3f7;
+           border-radius:8px; box-shadow:0 0 30px rgba(79,195,247,.4); }
+  .overlay { position:absolute; top:50%; left:50%;
+             transform:translate(-50%,-45%);
+             background:rgba(0,0,0,.85); border:2px solid #4fc3f7;
+             border-radius:10px; padding:26px 34px; text-align:center; }
+  .overlay.hidden { display:none; }
+  .overlay h2 { color:#4fc3f7; margin-bottom:12px; }
+  .overlay p  { margin-bottom:16px; color:#ccc; }
+  button { padding:10px 22px; font-size:1rem; font-family:inherit;
+           font-weight:bold; background:#4fc3f7; color:#000; border:none;
+           border-radius:6px; cursor:pointer; letter-spacing:2px; }
+  button:hover { background:#ffeb3b; }
+  .controls { margin-top:8px; color:#666; font-size:.8rem; letter-spacing:2px; }
+</style>
+</head>
+<body>
+<div class="game-wrapper">
+  <h1>🚀 SPACE DEFENDER</h1>
+  <div class="hud">
+    <span>Pontos: <strong id="score">0</strong></span>
+    <span>Vidas: <strong id="lives">❤️❤️❤️</strong></span>
+    <span>Nível: <strong id="level">1</strong></span>
+  </div>
+  <canvas id="game" width="600" height="500"></canvas>
+  <div id="overlay" class="overlay">
+    <h2 id="overlay-title">Bem-vindo!</h2>
+    <p id="overlay-text">← → mover | ESPAÇO atirar</p>
+    <button id="start-btn">INICIAR JOGO</button>
+  </div>
+  <p class="controls">← → mover | ESPAÇO atirar</p>
+</div>
+
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'),livesEl=document.getElementById('lives');
+const levelEl=document.getElementById('level'),overlay=document.getElementById('overlay');
+const overlayTitle=document.getElementById('overlay-title'),overlayText=document.getElementById('overlay-text');
+const startBtn=document.getElementById('start-btn');
+const W=canvas.width,H=canvas.height;
+let player,bullets,asteroids,stars,particles,score,lives,level,frames,spawnRate,gameState,keys;
+
+function init(){
+  player={x:W/2,y:H-50,w:40,h:30,speed:6,cooldown:0};
+  bullets=[];asteroids=[];particles=[];
+  stars=Array.from({length:80},()=>({x:Math.random()*W,y:Math.random()*H,
+    size:Math.random()*2,speed:Math.random()*1.5+.5}));
+  score=0;lives=3;level=1;frames=0;spawnRate=70;gameState='ready';keys={};
+  updateHUD();
+}
+document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDefault();});
+document.addEventListener('keyup',e=>keys[e.code]=false);
+startBtn.addEventListener('click',()=>{init();gameState='playing';overlay.classList.add('hidden');});
+
+function updateHUD(){
+  scoreEl.textContent=score;
+  livesEl.textContent=lives>0?'❤️'.repeat(lives):'💀';
+  levelEl.textContent=level;
+}
+function spawnAsteroid(){
+  const size=Math.random()*25+20;
+  asteroids.push({x:Math.random()*(W-size)+size/2,y:-size,r:size/2,
+    speed:Math.random()*1.5+1+level*.4,rot:Math.random()*Math.PI,
+    rotSpeed:(Math.random()-.5)*.05,
+    points:Array.from({length:8},()=>Math.random()*.4+.8)});
+}
+function update(){
+  frames++;
+  if(frames%500===0){level++;spawnRate=Math.max(20,70-level*6);updateHUD();}
+  if(keys['ArrowLeft']||keys['KeyA'])player.x-=player.speed;
+  if(keys['ArrowRight']||keys['KeyD'])player.x+=player.speed;
+  player.x=Math.max(player.w/2,Math.min(W-player.w/2,player.x));
+  if(player.cooldown>0)player.cooldown--;
+  if(keys['Space']&&player.cooldown===0){
+    bullets.push({x:player.x,y:player.y-player.h/2,speed:8});
+    player.cooldown=12;
+  }
+  bullets=bullets.filter(b=>{b.y-=b.speed;return b.y>-10;});
+  if(frames%spawnRate===0)spawnAsteroid();
+  for(let i=asteroids.length-1;i>=0;i--){
+    const a=asteroids[i];a.y+=a.speed;a.rot+=a.rotSpeed;
+    if(a.y-a.r>H){asteroids.splice(i,1);lives--;updateHUD();
+      if(lives<=0){gameOver();return;}continue;}
+    if(Math.hypot(a.x-player.x,a.y-player.y)<a.r+player.w/2-5){
+      asteroids.splice(i,1);explode(a.x,a.y,'#ff5252');lives--;updateHUD();
+      if(lives<=0){gameOver();return;}continue;}
+    for(let j=bullets.length-1;j>=0;j--){
+      const b=bullets[j];
+      if(Math.hypot(a.x-b.x,a.y-b.y)<a.r+4){
+        asteroids.splice(i,1);bullets.splice(j,1);score+=10;
+        explode(a.x,a.y,'#ffeb3b');updateHUD();break;
+      }
+    }
+  }
+  particles=particles.filter(p=>{p.x+=p.vx;p.y+=p.vy;p.life--;p.vy+=.05;return p.life>0;});
+  stars.forEach(s=>{s.y+=s.speed;if(s.y>H){s.y=0;s.x=Math.random()*W;}});
+}
+function explode(x,y,color){
+  for(let i=0;i<14;i++){
+    const ang=Math.random()*Math.PI*2,spd=Math.random()*3+1;
+    particles.push({x,y,vx:Math.cos(ang)*spd,vy:Math.sin(ang)*spd,life:30,color});
+  }
+}
+function draw(){
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  stars.forEach(s=>{ctx.fillStyle=`rgba(255,255,255,${.3+Math.random()*.4})`;
+    ctx.fillRect(s.x,s.y,s.size,s.size);});
+  ctx.save();ctx.translate(player.x,player.y);
+  ctx.fillStyle='#4fc3f7';ctx.shadowBlur=15;ctx.shadowColor='#4fc3f7';
+  ctx.beginPath();
+  ctx.moveTo(0,-player.h/2);ctx.lineTo(-player.w/2,player.h/2);
+  ctx.lineTo(-player.w/4,player.h/2);ctx.lineTo(0,player.h/4);
+  ctx.lineTo(player.w/4,player.h/2);ctx.lineTo(player.w/2,player.h/2);
+  ctx.closePath();ctx.fill();ctx.restore();
+  ctx.fillStyle='#ffeb3b';ctx.shadowBlur=10;ctx.shadowColor='#ffeb3b';
+  bullets.forEach(b=>ctx.fillRect(b.x-2,b.y-8,4,12));ctx.shadowBlur=0;
+  asteroids.forEach(a=>{
+    ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.rot);
+    ctx.fillStyle='#9e9e9e';ctx.strokeStyle='#616161';ctx.lineWidth=2;
+    ctx.shadowBlur=8;ctx.shadowColor='#9e9e9e';ctx.beginPath();
+    for(let i=0;i<a.points.length;i++){
+      const ang=(i/a.points.length)*Math.PI*2,r=a.r*a.points[i];
+      const px=Math.cos(ang)*r,py=Math.sin(ang)*r;
+      i===0?ctx.moveTo(px,py):ctx.lineTo(px,py);
+    }
+    ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+  });
+  particles.forEach(p=>{ctx.fillStyle=p.color;ctx.globalAlpha=p.life/30;
+    ctx.fillRect(p.x-2,p.y-2,4,4);});ctx.globalAlpha=1;
+}
+function gameOver(){
+  gameState='over';
+  overlayTitle.textContent='💥 GAME OVER';
+  overlayText.textContent=`Você fez ${score} pontos no nível ${level}`;
+  startBtn.textContent='JOGAR NOVAMENTE';
+  overlay.classList.remove('hidden');
+}
+function loop(){
+  if(gameState==='playing')update();
+  draw();
+  requestAnimationFrame(loop);
+}
+init();gameState='ready';loop();
+</script>
+</body>
+</html>
